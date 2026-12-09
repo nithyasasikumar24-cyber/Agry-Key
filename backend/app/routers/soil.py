@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 from typing import Optional
 
@@ -22,6 +23,34 @@ from app.schemas.soil import (
 )
 
 router = APIRouter(prefix="/soil", tags=["Soil Health"])
+_REGION_SLUG_PATTERN = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)*\Z")
+
+
+def _normalize_region_slug(value: str) -> str:
+    slug = re.sub(r" +", "_", value.strip().lower())
+    if not _REGION_SLUG_PATTERN.fullmatch(slug):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid state or district identifier.",
+        )
+    return slug
+
+
+def _resolve_regions_path(regions_root: Path, path: Path) -> Path:
+    try:
+        resolved_path = path.resolve()
+        resolved_path.relative_to(regions_root)
+    except (OSError, RuntimeError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid soil survey destination.",
+        )
+    if resolved_path != path:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid soil survey destination.",
+        )
+    return resolved_path
 
 
 def get_current_admin_user(current_user: User = Depends(get_current_user)) -> User:
@@ -198,17 +227,23 @@ def upload_soil_survey(
     admin_user: User = Depends(get_current_admin_user),
 ):
     """Admin endpoint to upload or update ground-truth soil survey data."""
-    state_slug = req.state.strip().lower().replace(" ", "_")
-    district_slug = req.district.strip().lower().replace(" ", "_")
+    state_slug = _normalize_region_slug(req.state)
+    district_slug = _normalize_region_slug(req.district)
 
     regions_base = Path(__file__).resolve().parent.parent / "core" / "regions"
-    district_dir = regions_base / state_slug / district_slug
-    if not district_dir.exists():
-        district_dir.mkdir(parents=True, exist_ok=True)
+    regions_root = regions_base.resolve()
+    district_dir = _resolve_regions_path(
+        regions_root,
+        regions_root / state_slug / district_slug,
+    )
+    survey_path = _resolve_regions_path(regions_root, district_dir / "soil_survey.json")
 
-    survey_path = district_dir / "soil_survey.json"
+    district_dir.mkdir(parents=True, exist_ok=True)
+    district_dir = _resolve_regions_path(regions_root, district_dir)
+    survey_path = _resolve_regions_path(regions_root, district_dir / "soil_survey.json")
+
     survey_data = req.model_dump()
-    with open(survey_path, "w", encoding="utf-8") as f:
+    with survey_path.open("w", encoding="utf-8") as f:
         json.dump(survey_data, f, ensure_ascii=False, indent=2)
 
     # Update in-memory registry cache
