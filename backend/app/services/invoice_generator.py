@@ -3,6 +3,7 @@
 from io import BytesIO
 from datetime import datetime, timezone
 from typing import Optional
+from xml.sax.saxutils import escape
 
 from reportlab.lib.pagesizes import letter
 from reportlab.lib import colors
@@ -92,6 +93,13 @@ class InvoiceGenerator:
         farmer_phone = farmer.phone_number if farmer else "N/A"
         buyer_name = buyer.full_name if buyer and buyer.full_name else f"Buyer #{order.buyer_id}"
         buyer_phone = buyer.phone_number if buyer else "N/A"
+        farmer_name = escape(farmer_name)
+        farmer_phone = escape(farmer_phone)
+        buyer_name = escape(buyer_name)
+        buyer_phone = escape(buyer_phone)
+        delivery_address = escape(order.delivery_address)
+        product_name = escape(order.product_name)
+        unit = escape(order.unit)
 
         meta_data = [
             [
@@ -138,7 +146,7 @@ class InvoiceGenerator:
                 Paragraph(
                     f"<b>Name:</b> {buyer_name}<br/>"
                     f"<b>Phone:</b> {buyer_phone}<br/>"
-                    f"<b>Delivery Address:</b> {order.delivery_address}",
+                    f"<b>Delivery Address:</b> {delivery_address}",
                     body_style,
                 ),
             ],
@@ -168,8 +176,8 @@ class InvoiceGenerator:
                 Paragraph("<b>Total Amount (INR)</b>", bold_style),
             ],
             [
-                Paragraph(f"<b>{order.product_name}</b><br/>Direct Farm Fresh Produce", body_style),
-                Paragraph(f"{order.quantity} {order.unit}", body_style),
+                Paragraph(f"<b>{product_name}</b><br/>Direct Farm Fresh Produce", body_style),
+                Paragraph(f"{order.quantity} {unit}", body_style),
                 Paragraph(f"₹{unit_price:.2f}", body_style),
                 Paragraph(f"₹{total:.2f}", bold_style),
             ],
@@ -215,7 +223,7 @@ class InvoiceGenerator:
         elements.append(Spacer(1, 14))
 
         # Ledger & Tamper Evidence Section
-        hash_text = merkle_seal or f"SHA256-{order.id:08x}-LEDGER-VERIFIED"
+        hash_text = escape(merkle_seal or f"SHA256-{order.id:08x}-LEDGER-VERIFIED")
         ledger_info = [
             [
                 Paragraph("<b>CRYPTOGRAPHIC PROVENANCE & LEDGER SEAL</b>", section_heading_style),
