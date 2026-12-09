@@ -1,16 +1,20 @@
 """Unit tests for Blockchain Anti-Fraud, Merkle Hashing, and Produce Registries."""
 
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 import json
+from threading import Barrier
 import uuid
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from app.main import app
 from app.core.database import SessionLocal
 from app.models.blockchain import (
     BlockchainLedgerBlock,
     OfficialFertilizerMRP,
+    PlatformVerifiedSaleClaim,
     VerifiedProduceStock,
 )
 from app.models.marketplace import Product
@@ -521,6 +525,84 @@ def test_settled_payment_for_matching_farmer_order_verifies_sale():
         payload = json.loads(block.data_payload)
         assert payload["order_id"] == entities["order_id"]
         assert payload["payment_id"] == entities["payment_id"]
+    finally:
+        db.close()
+
+
+def test_settled_order_cannot_verify_multiple_sales():
+    entities = _create_sale_entities()
+
+    first_response = _record_sale_as_farmer(entities)
+    replay_response = _record_sale_as_farmer(entities)
+
+    assert first_response.status_code == 200
+    assert first_response.json()["verification_tier"] == "PLATFORM_VERIFIED"
+    assert replay_response.status_code == 409
+
+    db = SessionLocal()
+    try:
+        claim = db.get(PlatformVerifiedSaleClaim, entities["order_id"])
+        stock = (
+            db.query(VerifiedProduceStock)
+            .filter(VerifiedProduceStock.produce_batch_id == entities["batch_id"])
+            .first()
+        )
+        sale_blocks = (
+            db.query(BlockchainLedgerBlock)
+            .filter(
+                BlockchainLedgerBlock.transaction_type
+                == "PRODUCE_SALE_PLATFORM_VERIFIED"
+            )
+            .all()
+        )
+        order_blocks = [
+            block
+            for block in sale_blocks
+            if json.loads(block.data_payload).get("order_id") == entities["order_id"]
+        ]
+        assert claim.payment_id == entities["payment_id"]
+        assert len(order_blocks) == 1
+        assert stock.quantity == 10.0
+    finally:
+        db.close()
+
+
+def test_concurrent_requests_cannot_reuse_settled_order():
+    entities = _create_sale_entities()
+    barrier = Barrier(2)
+
+    def _record_sale():
+        db = SessionLocal()
+        try:
+            barrier.wait(timeout=10)
+            BlockchainService.record_sale(
+                db=db,
+                produce_batch_id=entities["batch_id"],
+                quantity_sold=10.0,
+                sale_price_total=100.0,
+                order_id=entities["order_id"],
+            )
+            return "PLATFORM_VERIFIED"
+        except HTTPException as exc:
+            return exc.status_code
+        finally:
+            db.close()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(lambda _: _record_sale(), range(2)))
+
+    assert results.count("PLATFORM_VERIFIED") == 1
+    assert results.count(409) == 1
+    db = SessionLocal()
+    try:
+        claim = db.get(PlatformVerifiedSaleClaim, entities["order_id"])
+        stock = (
+            db.query(VerifiedProduceStock)
+            .filter(VerifiedProduceStock.produce_batch_id == entities["batch_id"])
+            .first()
+        )
+        assert claim is not None
+        assert stock.quantity == 10.0
     finally:
         db.close()
 

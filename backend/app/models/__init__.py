@@ -24,6 +24,7 @@ from app.models.blockchain import (
     OfficialFertilizerMRP,
     VerifiedProduceStock,
     BlockchainLedgerBlock,
+    PlatformVerifiedSaleClaim,
 )
 from app.models.activity import (
     CropRecord,
@@ -75,6 +76,7 @@ __all__ = [
     "OfficialFertilizerMRP",
     "VerifiedProduceStock",
     "BlockchainLedgerBlock",
+    "PlatformVerifiedSaleClaim",
     "CropRecord",
     "LivestockRecord",
     "PoultryRecord",

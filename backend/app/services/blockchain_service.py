@@ -8,11 +8,13 @@ from typing import Any, Dict, Optional
 import uuid
 
 from fastapi import HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.blockchain import (
     BlockchainLedgerBlock,
     OfficialFertilizerMRP,
+    PlatformVerifiedSaleClaim,
     VerifiedProduceStock,
 )
 from app.models.order import Order, OrderStatus
@@ -31,7 +33,11 @@ class BlockchainService:
 
     @classmethod
     def append_ledger_block(
-        cls, db: Session, transaction_type: str, data_payload: Dict[str, Any]
+        cls,
+        db: Session,
+        transaction_type: str,
+        data_payload: Dict[str, Any],
+        commit: bool = True,
     ) -> BlockchainLedgerBlock:
         """Appends an immutable block to the blockchain ledger."""
         latest_block = (
@@ -55,8 +61,10 @@ class BlockchainService:
             timestamp=datetime.now(timezone.utc),
         )
         db.add(block)
-        db.commit()
-        db.refresh(block)
+        db.flush()
+        if commit:
+            db.commit()
+            db.refresh(block)
         return block
 
     @classmethod
@@ -283,10 +291,22 @@ class BlockchainService:
                 )
 
             clean_tier = "PLATFORM_VERIFIED"
+            claim = PlatformVerifiedSaleClaim(
+                order_id=order.id,
+                payment_id=payment.id,
+                produce_batch_id=stock.produce_batch_id,
+            )
+            db.add(claim)
+            try:
+                db.flush()
+            except IntegrityError as exc:
+                db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="This order or payment has already been used for a platform-verified sale.",
+                ) from exc
 
         stock.quantity = max(0.0, stock.quantity - quantity_sold)
-        db.commit()
-        remaining = stock.quantity
 
         sale_record = {
             "produce_batch_id": produce_batch_id,
@@ -304,7 +324,10 @@ class BlockchainService:
             db,
             transaction_type=f"PRODUCE_SALE_{clean_tier}",
             data_payload=sale_record,
+            commit=False,
         )
+        db.commit()
+        remaining = stock.quantity
 
         return {
             "status": "SUCCESS",

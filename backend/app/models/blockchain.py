@@ -53,3 +53,19 @@ class BlockchainLedgerBlock(Base):
     previous_hash: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     block_hash: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
 
+
+class PlatformVerifiedSaleClaim(Base):
+    """Ensures one settled order/payment can back only one platform-verified sale."""
+    __tablename__ = "platform_verified_sale_claims"
+
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), primary_key=True)
+    payment_id: Mapped[int] = mapped_column(
+        ForeignKey("payments.id"),
+        unique=True,
+        nullable=False,
+    )
+    produce_batch_id: Mapped[str] = mapped_column(
+        ForeignKey("verified_produce_stock.produce_batch_id"),
+        nullable=False,
+    )
+
