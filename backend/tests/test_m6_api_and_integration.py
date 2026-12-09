@@ -22,7 +22,12 @@ def client_and_user():
         db.query(FarmerProfile).filter(FarmerProfile.user_id == existing.id).delete()
         db.delete(existing)
         db.commit()
-    user = User(phone_number="+919876500001", full_name="M6 Farmer", role="FARMER")
+    user = User(
+        phone_number="+919876500001",
+        full_name="M6 Farmer",
+        role="FARMER",
+        phone_verified=True,
+    )
     db.add(user)
     db.flush()
     profile = FarmerProfile(

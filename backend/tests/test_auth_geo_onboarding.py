@@ -48,8 +48,9 @@ def test_i18n_translations():
     assert "welcome" in data["translations"]
 
 
-def test_user_registration_and_login_flow():
-    # 1. Register User
+def test_user_registration_and_login_flow(monkeypatch):
+    # 1. Request and verify the registration-specific OTP before account creation.
+    monkeypatch.setattr("app.routers.auth.generate_otp_code", lambda: "482913")
     reg_payload = {
         "phone_number": "+919876543210",
         "password": "SecretPassword123",
@@ -57,10 +58,24 @@ def test_user_registration_and_login_flow():
         "role": "FARMER",
         "preferred_language": "ml"
     }
-    response = client.post("/api/v1/auth/register", json=reg_payload)
-    assert response.status_code == 201
-    user_data = response.json()
+    request = client.post(
+        "/api/v1/auth/register/request-otp",
+        json={"phone_number": reg_payload["phone_number"]},
+    )
+    assert request.status_code == 200
+    response = client.post(
+        "/api/v1/auth/verify-otp",
+        json={
+            "phone_number": reg_payload["phone_number"],
+            "otp": "482913",
+            "flow": "registration",
+            "registration": reg_payload,
+        },
+    )
+    assert response.status_code == 200
+    user_data = response.json()["user"]
     assert user_data["phone_number"] == "+919876543210"
+    assert user_data["phone_verified"] is True
 
     # 2. Login User
     login_payload = {
