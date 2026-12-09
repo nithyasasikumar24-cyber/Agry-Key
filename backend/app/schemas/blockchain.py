@@ -65,7 +65,11 @@ class ProduceRecordSaleRequest(BaseModel):
     produce_batch_id: str = Field(..., min_length=2)
     quantity_sold: float = Field(..., gt=0)
     sale_price_total: float = Field(..., gt=0)
-    verification_tier: str = Field(default="SELF_REPORTED")
+    order_id: Optional[int] = Field(default=None, gt=0)
+    verification_tier: str = Field(
+        default="SELF_REPORTED",
+        description="Ignored; the server determines the verification tier.",
+    )
     buyer_details: Optional[str] = None
 
 

@@ -1,18 +1,25 @@
 """Cryptographic SHA-256 Merkle Ledger and Anti-Fraud Service."""
 
 from datetime import datetime, timezone
+from decimal import Decimal
 import hashlib
 import json
 from typing import Any, Dict, Optional
 import uuid
 
+from fastapi import HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.blockchain import (
     BlockchainLedgerBlock,
     OfficialFertilizerMRP,
+    PlatformVerifiedSaleClaim,
     VerifiedProduceStock,
 )
+from app.models.order import Order, OrderStatus
+from app.models.payment import Payment, PaymentStatus
+from app.models.user import FarmerProfile
 
 
 class BlockchainService:
@@ -26,7 +33,11 @@ class BlockchainService:
 
     @classmethod
     def append_ledger_block(
-        cls, db: Session, transaction_type: str, data_payload: Dict[str, Any]
+        cls,
+        db: Session,
+        transaction_type: str,
+        data_payload: Dict[str, Any],
+        commit: bool = True,
     ) -> BlockchainLedgerBlock:
         """Appends an immutable block to the blockchain ledger."""
         latest_block = (
@@ -50,8 +61,10 @@ class BlockchainService:
             timestamp=datetime.now(timezone.utc),
         )
         db.add(block)
-        db.commit()
-        db.refresh(block)
+        db.flush()
+        if commit:
+            db.commit()
+            db.refresh(block)
         return block
 
     @classmethod
@@ -207,25 +220,93 @@ class BlockchainService:
         produce_batch_id: str,
         quantity_sold: float,
         sale_price_total: float,
-        verification_tier: str,
+        order_id: Optional[int] = None,
         buyer_details: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Records a sale under Two-Tier verification (PLATFORM_VERIFIED or SELF_REPORTED)."""
-        clean_tier = verification_tier.upper().strip()
-        if clean_tier not in ["PLATFORM_VERIFIED", "SELF_REPORTED"]:
-            clean_tier = "SELF_REPORTED"
-
+        """Records a sale, deriving platform verification from persisted settlement evidence."""
         stock = (
             db.query(VerifiedProduceStock)
             .filter(VerifiedProduceStock.produce_batch_id == produce_batch_id.strip())
             .first()
         )
+        if not stock:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Produce batch is not registered.",
+            )
 
-        remaining = None
-        if stock:
-            stock.quantity = max(0.0, stock.quantity - quantity_sold)
-            db.commit()
-            remaining = stock.quantity
+        clean_tier = "SELF_REPORTED"
+        payment = None
+        if order_id is not None:
+            order = db.query(Order).filter(Order.id == order_id).first()
+            if not order:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Marketplace order not found.",
+                )
+
+            profile = (
+                db.query(FarmerProfile)
+                .filter(FarmerProfile.id == stock.farmer_profile_id)
+                .first()
+            )
+            if not profile or order.farmer_id != profile.user_id:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="The marketplace order does not belong to this produce batch's farmer.",
+                )
+
+            if order.status not in (
+                OrderStatus.CONFIRMED,
+                OrderStatus.SHIPPED,
+                OrderStatus.DELIVERED,
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="A confirmed, non-cancelled order is required for platform verification.",
+                )
+
+            payment = (
+                db.query(Payment)
+                .filter(
+                    Payment.order_id == order.id,
+                    Payment.status == PaymentStatus.SUCCESS,
+                )
+                .first()
+            )
+            if not payment:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="A successful server-verified payment is required for platform verification.",
+                )
+
+            if (
+                Decimal(str(order.quantity)) != Decimal(str(quantity_sold))
+                or Decimal(str(order.total_amount)) != Decimal(str(sale_price_total))
+                or Decimal(str(payment.amount)) != Decimal(str(order.total_amount))
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="The sale quantity and price must match the paid marketplace order.",
+                )
+
+            clean_tier = "PLATFORM_VERIFIED"
+            claim = PlatformVerifiedSaleClaim(
+                order_id=order.id,
+                payment_id=payment.id,
+                produce_batch_id=stock.produce_batch_id,
+            )
+            db.add(claim)
+            try:
+                db.flush()
+            except IntegrityError as exc:
+                db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="This order or payment has already been used for a platform-verified sale.",
+                ) from exc
+
+        stock.quantity = max(0.0, stock.quantity - quantity_sold)
 
         sale_record = {
             "produce_batch_id": produce_batch_id,
@@ -235,12 +316,18 @@ class BlockchainService:
             "buyer_details": buyer_details,
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
+        if payment:
+            sale_record["order_id"] = order.id
+            sale_record["payment_id"] = payment.id
 
         block = cls.append_ledger_block(
             db,
             transaction_type=f"PRODUCE_SALE_{clean_tier}",
             data_payload=sale_record,
+            commit=False,
         )
+        db.commit()
+        remaining = stock.quantity
 
         return {
             "status": "SUCCESS",
