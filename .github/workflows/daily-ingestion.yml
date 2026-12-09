@@ -45,14 +45,52 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
 
+      - name: Validate ingestion inputs
+        env:
+          INGESTION_MODE: ${{ github.event.inputs.mode }}
+          INGESTION_DISTRICTS: ${{ github.event.inputs.districts }}
+          INGESTION_DAYS_BACK: ${{ github.event.inputs.days_back }}
+        run: |
+          python - <<'PY'
+          import os
+          import re
+          import sys
+
+          from app.intelligence.constants import DISTRICT_CENTROIDS
+
+          mode = os.environ["INGESTION_MODE"]
+          if mode not in {"daily", "backfill"}:
+              sys.exit("Invalid ingestion mode; expected daily or backfill.")
+
+          raw_districts = os.environ["INGESTION_DISTRICTS"]
+          districts = [district.strip() for district in raw_districts.split(",")]
+          if not raw_districts.strip() or any(not district for district in districts):
+              sys.exit("Districts must be a non-empty comma-separated list.")
+
+          unknown_districts = [district for district in districts if district not in DISTRICT_CENTROIDS]
+          if unknown_districts:
+              sys.exit(f"Unsupported district(s): {', '.join(unknown_districts)}")
+
+          days_back_value = os.environ["INGESTION_DAYS_BACK"].strip()
+          if not re.fullmatch(r"[0-9]+", days_back_value):
+              sys.exit("Days back must be a decimal integer.")
+
+          days_back = int(days_back_value)
+          if not 1 <= days_back <= 365:
+              sys.exit("Days back must be between 1 and 365.")
+          PY
+
       - name: Run Ingestion Worker
         env:
           ENVIRONMENT: production
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SECRET_KEY: ${{ secrets.SECRET_KEY }}
           DATA_GOV_IN_API_KEY: ${{ secrets.DATA_GOV_IN_API_KEY }}
+          INGESTION_MODE: ${{ github.event.inputs.mode }}
+          INGESTION_DISTRICTS: ${{ github.event.inputs.districts }}
+          INGESTION_DAYS_BACK: ${{ github.event.inputs.days_back }}
         run: |
           python scripts/run_daily_ingestion.py \
-            --mode "${{ github.event.inputs.mode }}" \
-            --districts "${{ github.event.inputs.districts }}" \
-            --days-back "${{ github.event.inputs.days_back }}"
+            --mode "$INGESTION_MODE" \
+            --districts "$INGESTION_DISTRICTS" \
+            --days-back "$INGESTION_DAYS_BACK"
