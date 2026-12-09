@@ -131,33 +131,36 @@ def record_sale(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Two-tier sold product verification with strict batch ownership validation."""
+    """Records sales for registered farmer-owned batches with server-derived verification."""
     clean_batch_id = req.produce_batch_id.strip()
     stock = (
         db.query(VerifiedProduceStock)
         .filter(VerifiedProduceStock.produce_batch_id == clean_batch_id)
         .first()
     )
-    if stock:
-        profile = db.query(FarmerProfile).filter(FarmerProfile.user_id == current_user.id).first()
-        if current_user.role != UserRole.ADMIN and (not profile or stock.farmer_profile_id != profile.id):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You can only record sales for produce batches belonging to your own farmer profile.",
-            )
-    else:
-        if current_user.role not in (UserRole.FARMER, UserRole.ADMIN):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only farmers or administrators can record produce sales.",
-            )
+    if not stock:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Produce batch is not registered.",
+        )
+
+    profile = db.query(FarmerProfile).filter(FarmerProfile.user_id == current_user.id).first()
+    if current_user.role != UserRole.ADMIN and (
+        current_user.role != UserRole.FARMER
+        or not profile
+        or stock.farmer_profile_id != profile.id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only record sales for produce batches belonging to your own farmer profile.",
+        )
 
     result = BlockchainService.record_sale(
         db=db,
         produce_batch_id=req.produce_batch_id,
         quantity_sold=req.quantity_sold,
         sale_price_total=req.sale_price_total,
-        verification_tier=req.verification_tier,
+        order_id=req.order_id,
         buyer_details=req.buyer_details,
     )
     return ProduceRecordSaleResponse(**result)
