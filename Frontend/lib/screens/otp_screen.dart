@@ -10,7 +10,9 @@ import 'buyer_screen.dart';
 import 'farmer_onboarding_screen.dart';
 
 class OtpScreen extends ConsumerStatefulWidget {
-  const OtpScreen({super.key});
+  const OtpScreen({super.key, this.registrationPayload});
+
+  final Map<String, dynamic>? registrationPayload;
 
   @override
   ConsumerState<OtpScreen> createState() => _OtpScreenState();
@@ -76,13 +78,17 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
   Future<void> _resendOtp() async {
     if (_cooldownSeconds > 0 || _isResending) return;
 
-    final phone = ref.read(authProvider).phoneNumber.isNotEmpty
-        ? ref.read(authProvider).phoneNumber
-        : AppState.phoneNumber;
+    final phone =
+        widget.registrationPayload?["phone_number"] as String? ??
+        (ref.read(authProvider).phoneNumber.isNotEmpty
+            ? ref.read(authProvider).phoneNumber
+            : AppState.phoneNumber);
 
     if (phone.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Mobile number not found. Please log in again.")),
+        const SnackBar(
+          content: Text("Mobile number not found. Please log in again."),
+        ),
       );
       Navigator.pop(context);
       return;
@@ -92,7 +98,10 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
       _isResending = true;
     });
 
-    final result = await ApiService.sendOtp(phone);
+    final result = await ApiService.sendOtp(
+      phone,
+      forRegistration: widget.registrationPayload != null,
+    );
 
     if (!mounted) return;
 
@@ -145,9 +154,11 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
       return;
     }
 
-    final phone = ref.read(authProvider).phoneNumber.isNotEmpty
-        ? ref.read(authProvider).phoneNumber
-        : AppState.phoneNumber;
+    final phone =
+        widget.registrationPayload?["phone_number"] as String? ??
+        (ref.read(authProvider).phoneNumber.isNotEmpty
+            ? ref.read(authProvider).phoneNumber
+            : AppState.phoneNumber);
 
     setState(() {
       _isVerifying = true;
@@ -156,6 +167,7 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
     final result = await ApiService.verifyOtp(
       phoneNumber: phone,
       otpCode: code,
+      registration: widget.registrationPayload,
     );
 
     if (!mounted) return;
@@ -175,17 +187,17 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
           accessToken: accessToken,
           refreshToken: refreshToken,
         );
-        ref.read(authProvider.notifier).setTokens(
-          accessToken: accessToken,
-          refreshToken: refreshToken,
-        );
+        ref
+            .read(authProvider.notifier)
+            .setTokens(accessToken: accessToken, refreshToken: refreshToken);
       }
 
       final userName = userData["full_name"] as String? ?? "";
       final role = userData["role"] as String? ?? AppState.selectedRole;
       final rawProfileId = userData["farmer_profile_id"];
-      AppState.farmerProfileId =
-          rawProfileId != null ? int.tryParse(rawProfileId.toString()) : null;
+      AppState.farmerProfileId = rawProfileId != null
+          ? int.tryParse(rawProfileId.toString())
+          : null;
       if (userName.isNotEmpty) {
         ref.read(userProvider.notifier).update(userName: userName);
       }
@@ -197,6 +209,12 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
         userName: userName,
         phoneNumber: phone,
       );
+      if (widget.registrationPayload != null) {
+        await TokenService.saveLanguage(
+          widget.registrationPayload!["preferred_language"] as String? ?? "ta",
+        );
+        await TokenService.saveRole(role);
+      }
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -242,7 +260,9 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(result["message"] ?? "Invalid or expired verification code"),
+          content: Text(
+            result["message"] ?? "Invalid or expired verification code",
+          ),
           backgroundColor: Colors.red.shade700,
         ),
       );
@@ -252,9 +272,11 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
   @override
   Widget build(BuildContext context) {
     AppState.watchAll(ref);
-    final phone = ref.watch(authProvider).phoneNumber.isNotEmpty
-        ? ref.watch(authProvider).phoneNumber
-        : AppState.phoneNumber;
+    final phone =
+        widget.registrationPayload?["phone_number"] as String? ??
+        (ref.watch(authProvider).phoneNumber.isNotEmpty
+            ? ref.watch(authProvider).phoneNumber
+            : AppState.phoneNumber);
 
     final currentCode = _otpController.text;
 
@@ -324,10 +346,7 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
                   "நாங்கள் 6 இலக்க OTP அனுப்பியுள்ளோம்",
                 ),
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Colors.grey.shade600,
-                  fontSize: 14,
-                ),
+                style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
               ),
 
               const SizedBox(height: 8),
@@ -337,7 +356,10 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
                 borderRadius: BorderRadius.circular(20),
                 onTap: () => Navigator.pop(context),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 6,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.green.shade100,
                     borderRadius: BorderRadius.circular(20),
@@ -354,18 +376,13 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
                         ),
                       ),
                       const SizedBox(width: 6),
-                      const Icon(
-                        Icons.edit,
-                        size: 16,
-                        color: Colors.green,
-                      ),
+                      const Icon(Icons.edit, size: 16, color: Colors.green),
                     ],
                   ),
                 ),
               ),
 
               const SizedBox(height: 35),
-
 
               // 6-digit PIN Box Visual Display with Android OTP Autofill
               GestureDetector(
@@ -392,7 +409,9 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
                             border: Border.all(
                               color: isCurrent
                                   ? Colors.green
-                                  : (isFilled ? Colors.green.shade600 : Colors.grey.shade300),
+                                  : (isFilled
+                                        ? Colors.green.shade600
+                                        : Colors.grey.shade300),
                               width: isCurrent || isFilled ? 2 : 1.2,
                             ),
                             boxShadow: isCurrent
@@ -401,7 +420,7 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
                                       color: Colors.green.withOpacity(0.2),
                                       blurRadius: 8,
                                       spreadRadius: 1,
-                                    )
+                                    ),
                                   ]
                                 : null,
                           ),
@@ -502,10 +521,7 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
                       "कोड नहीं मिला? ",
                       "குறியீடு கிடைக்கவில்லையா? ",
                     ),
-                    style: TextStyle(
-                      color: Colors.grey.shade600,
-                      fontSize: 14,
-                    ),
+                    style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
                   ),
                   TextButton(
                     onPressed: (_cooldownSeconds == 0 && !_isResending)

@@ -39,10 +39,10 @@ def crop_auth_actors():
     try:
         _cleanup_users(db)
 
-        farmer_a = User(phone_number="+919988770001", full_name="Farmer A", role=UserRole.FARMER)
-        farmer_b = User(phone_number="+919988770002", full_name="Farmer B", role=UserRole.FARMER)
-        admin_u = User(phone_number="+919988770003", full_name="Admin User", role=UserRole.ADMIN)
-        buyer_u = User(phone_number="+919988770004", full_name="Buyer User", role=UserRole.BUYER)
+        farmer_a = User(phone_number="+919988770001", full_name="Farmer A", role=UserRole.FARMER, phone_verified=True)
+        farmer_b = User(phone_number="+919988770002", full_name="Farmer B", role=UserRole.FARMER, phone_verified=True)
+        admin_u = User(phone_number="+919988770003", full_name="Admin User", role=UserRole.ADMIN, phone_verified=True)
+        buyer_u = User(phone_number="+919988770004", full_name="Buyer User", role=UserRole.BUYER, phone_verified=True)
         db.add_all([farmer_a, farmer_b, admin_u, buyer_u])
         db.flush()
 

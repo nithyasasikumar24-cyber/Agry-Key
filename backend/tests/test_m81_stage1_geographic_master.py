@@ -208,7 +208,13 @@ def test_b1_b2_b3_idempotent_seed_propagation_and_ambiguity_gate(db_session):
     assert ensure_pilot_geographies_seeded(db_session) == 0
     assert db_session.query(GeographicLocation).count() == 8
 
-    u = User(phone_number="+919876500888", full_name="Checkpoint 1 Farmer", role=UserRole.FARMER, is_active=True)
+    u = User(
+        phone_number="+919876500888",
+        full_name="Checkpoint 1 Farmer",
+        role=UserRole.FARMER,
+        is_active=True,
+        phone_verified=True,
+    )
     db_session.add(u)
     db_session.flush()
     prof = FarmerProfile(user_id=u.id, state="Kerala", district="Palakkad", village="Nalleppilly")

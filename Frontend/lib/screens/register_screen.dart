@@ -2,27 +2,20 @@ import 'package:flutter/material.dart';
 import '../utils/localization.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/app_state.dart';
-import '../services/token_service.dart';
 import '../services/api_service.dart';
-import 'farmer_onboarding_screen.dart';
-import 'buyer_screen.dart';
+import 'otp_screen.dart';
 
 class RegisterScreen extends ConsumerStatefulWidget {
   const RegisterScreen({super.key});
 
   @override
-  _RegisterScreenState createState() =>
-      _RegisterScreenState();
+  _RegisterScreenState createState() => _RegisterScreenState();
 }
 
-class _RegisterScreenState
-  extends ConsumerState<RegisterScreen> {
+class _RegisterScreenState extends ConsumerState<RegisterScreen> {
+  final TextEditingController nameController = TextEditingController();
 
-  final TextEditingController nameController =
-      TextEditingController();
-
-  final TextEditingController passwordController =
-      TextEditingController();
+  final TextEditingController passwordController = TextEditingController();
 
   final TextEditingController confirmPasswordController =
       TextEditingController();
@@ -64,8 +57,7 @@ class _RegisterScreenState
       return;
     }
 
-    if (passwordController.text !=
-        confirmPasswordController.text) {
+    if (passwordController.text != confirmPasswordController.text) {
       showMessage(
         L10n.get(
           "Passwords do not match",
@@ -90,22 +82,32 @@ class _RegisterScreenState
       _isLoading = true;
     });
 
-    final role = AppState.selectedRole.isNotEmpty ? AppState.selectedRole : "FARMER";
+    final role = AppState.selectedRole.isNotEmpty
+        ? AppState.selectedRole
+        : "FARMER";
     String langCode = 'en';
     switch (AppState.selectedLanguage.toLowerCase()) {
-      case 'malayalam': langCode = 'ml'; break;
-      case 'hindi': langCode = 'hi'; break;
-      case 'tamil': langCode = 'ta'; break;
-      default: langCode = 'en';
+      case 'malayalam':
+        langCode = 'ml';
+        break;
+      case 'hindi':
+        langCode = 'hi';
+        break;
+      case 'tamil':
+        langCode = 'ta';
+        break;
+      default:
+        langCode = 'en';
     }
 
-    final result = await ApiService.register(
-      phoneNumber: phone,
-      password: passwordController.text,
-      fullName: name,
-      role: role,
-      preferredLanguage: langCode,
-    );
+    final registration = {
+      "phone_number": phone,
+      "password": passwordController.text,
+      "full_name": name,
+      "role": role,
+      "preferred_language": langCode,
+    };
+    final result = await ApiService.sendOtp(phone, forRegistration: true);
 
     if (!mounted) return;
     setState(() {
@@ -113,56 +115,14 @@ class _RegisterScreenState
     });
 
     if (result["success"] == true) {
-      ref.read(userProvider.notifier).update(
-        userName: name,
-      );
-      await TokenService.saveLanguage(ref.read(languageProvider));
-      await TokenService.saveRole(role);
-      await TokenService.saveUserDetails(
-        userName: name,
-        phoneNumber: phone,
-      );
-
-      final accessToken = result["access_token"] as String?;
-      final refreshToken = result["refresh_token"] as String?;
-      if (accessToken != null && refreshToken != null) {
-        await TokenService.saveTokens(
-          accessToken: accessToken,
-          refreshToken: refreshToken,
-        );
-        ref.read(authProvider.notifier).setTokens(
-          accessToken: accessToken,
-          refreshToken: refreshToken,
-        );
-      }
-
-      showMessage(
-        L10n.get(
-          "Registration Successful",
-          "രജിസ്ട്രേഷൻ വിജയകരം",
-          "पंजीकरण सफल",
-          "பதிவு வெற்றிகரமாக முடிந்தது",
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => OtpScreen(registrationPayload: registration),
         ),
-        isError: false,
       );
-
-      if (role == "BUYER") {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (_) => const BuyerScreen(),
-          ),
-        );
-      } else {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (_) => const FarmerOnboardingScreen(),
-          ),
-        );
-      }
     } else {
-      showMessage(result["message"] ?? "Registration failed");
+      showMessage(result["message"] ?? "Failed to send verification code");
     }
   }
 
@@ -184,15 +144,8 @@ class _RegisterScreenState
       appBar: AppBar(
         backgroundColor: Colors.green,
         title: Text(
-          L10n.get(
-            "Register",
-            "രജിസ്റ്റർ",
-            "पंजीकरण",
-            "பதிவு",
-          ),
-          style: const TextStyle(
-            color: Colors.white,
-          ),
+          L10n.get("Register", "രജിസ്റ്റർ", "पंजीकरण", "பதிவு"),
+          style: const TextStyle(color: Colors.white),
         ),
       ),
 
@@ -201,14 +154,9 @@ class _RegisterScreenState
 
         child: Column(
           children: [
-
             const SizedBox(height: 20),
 
-            const Icon(
-              Icons.person_add,
-              size: 90,
-              color: Colors.green,
-            ),
+            const Icon(Icons.person_add, size: 90, color: Colors.green),
 
             const SizedBox(height: 20),
 
@@ -222,8 +170,7 @@ class _RegisterScreenState
                   "முழு பெயர்",
                 ),
                 border: OutlineInputBorder(
-                  borderRadius:
-                      BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
             ),
@@ -239,11 +186,9 @@ class _RegisterScreenState
                   "मोबाइल नंबर",
                   "மொபைல் எண்",
                 ),
-                hintText:
-                    AppState.phoneNumber,
+                hintText: AppState.phoneNumber,
                 border: OutlineInputBorder(
-                  borderRadius:
-                      BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
             ),
@@ -261,8 +206,7 @@ class _RegisterScreenState
                   "கடவுச்சொல்",
                 ),
                 border: OutlineInputBorder(
-                  borderRadius:
-                      BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
             ),
@@ -270,8 +214,7 @@ class _RegisterScreenState
             const SizedBox(height: 20),
 
             TextField(
-              controller:
-                  confirmPasswordController,
+              controller: confirmPasswordController,
               obscureText: true,
               decoration: InputDecoration(
                 labelText: L10n.get(
@@ -281,8 +224,7 @@ class _RegisterScreenState
                   "கடவுச்சொல்லை உறுதிப்படுத்தவும்",
                 ),
                 border: OutlineInputBorder(
-                  borderRadius:
-                      BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
             ),
@@ -291,8 +233,7 @@ class _RegisterScreenState
 
             Card(
               child: ListTile(
-                leading:
-                    const Icon(Icons.language),
+                leading: const Icon(Icons.language),
                 title: Text(
                   "${L10n.get("Language", "ഭാഷ", "भाषा", "மொழி")} : ${AppState.selectedLanguage}",
                 ),
@@ -303,8 +244,7 @@ class _RegisterScreenState
 
             Card(
               child: ListTile(
-                leading:
-                    const Icon(Icons.work),
+                leading: const Icon(Icons.work),
                 title: Text(
                   "${L10n.get("Role", "പങ്ക്", "भूमिका", "பங்கு")} : ${AppState.selectedRole}",
                 ),
@@ -318,12 +258,9 @@ class _RegisterScreenState
               height: 55,
               child: ElevatedButton(
                 onPressed: _isLoading ? null : registerUser,
-                style:
-                    ElevatedButton.styleFrom(
-                  backgroundColor:
-                      Colors.green,
-                  foregroundColor:
-                      Colors.white,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.green,
+                  foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
@@ -346,8 +283,7 @@ class _RegisterScreenState
                         ),
                         style: const TextStyle(
                           fontSize: 18,
-                          fontWeight:
-                              FontWeight.bold,
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
               ),

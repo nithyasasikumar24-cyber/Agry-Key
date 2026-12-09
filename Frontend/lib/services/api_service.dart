@@ -40,7 +40,8 @@ class ApiService {
   static void Function()? onSessionExpired;
 
   /// Optional mock hook used by legacy onboarding widget tests.
-  static Future<Map<String, dynamic>> Function(Map<String, dynamic> payload)? mockSaveFarmOnboarding;
+  static Future<Map<String, dynamic>> Function(Map<String, dynamic> payload)?
+  mockSaveFarmOnboarding;
 
   static http.Client _client() => clientOverride ?? http.Client();
 
@@ -66,14 +67,26 @@ class ApiService {
       reqHeaders['Authorization'] = 'Bearer $token';
     }
 
-    http.Response response = await _sendRaw(method, uri, reqHeaders, body, timeout: timeout);
+    http.Response response = await _sendRaw(
+      method,
+      uri,
+      reqHeaders,
+      body,
+      timeout: timeout,
+    );
 
     // Intercept 401 Unauthorized for single-flight token refresh and retry exactly once
     if (response.statusCode == 401) {
       final newToken = await TokenService.refreshTokens();
       if (newToken != null && newToken.isNotEmpty) {
         reqHeaders['Authorization'] = 'Bearer $newToken';
-        response = await _sendRaw(method, uri, reqHeaders, body, timeout: timeout);
+        response = await _sendRaw(
+          method,
+          uri,
+          reqHeaders,
+          body,
+          timeout: timeout,
+        );
         if (response.statusCode == 401) {
           await TokenService.logout();
           onSessionExpired?.call();
@@ -108,12 +121,14 @@ class ApiService {
       );
     } on TimeoutException {
       throw const ApiException(
-        message: 'Request timed out while contacting the Agry-Key server. Please try again.',
+        message:
+            'Request timed out while contacting the Agry-Key server. Please try again.',
         isNetworkError: true,
       );
     } on SocketException {
       throw const ApiException(
-        message: 'Unable to reach the Agry-Key server. Please check your internet connection.',
+        message:
+            'Unable to reach the Agry-Key server. Please check your internet connection.',
         isNetworkError: true,
       );
     } on http.ClientException catch (e) {
@@ -162,10 +177,15 @@ class ApiService {
             if (item is Map<String, dynamic>) {
               final locRaw = item['loc'];
               final locList = locRaw is List
-                  ? locRaw.where((e) => e != 'body').map((e) => e.toString()).toList()
+                  ? locRaw
+                        .where((e) => e != 'body')
+                        .map((e) => e.toString())
+                        .toList()
                   : <String>[];
               final msg = item['msg']?.toString() ?? 'Invalid value';
-              final formatted = locList.isNotEmpty ? '${locList.join('.')}: $msg' : msg;
+              final formatted = locList.isNotEmpty
+                  ? '${locList.join('.')}: $msg'
+                  : msg;
               validationErrors.add(formatted);
             } else if (item != null) {
               validationErrors.add(item.toString());
@@ -174,7 +194,8 @@ class ApiService {
           if (validationErrors.isNotEmpty) {
             message = validationErrors.join('\n');
           }
-        } else if (decoded['message'] is String && (decoded['message'] as String).trim().isNotEmpty) {
+        } else if (decoded['message'] is String &&
+            (decoded['message'] as String).trim().isNotEmpty) {
           message = (decoded['message'] as String).trim();
         }
       }
@@ -218,16 +239,24 @@ class ApiService {
     dynamic body, {
     Duration timeout = defaultTimeout,
   }) async {
-    final encodedBody = (body != null && body is! String) ? jsonEncode(body) : body as String?;
+    final encodedBody = (body != null && body is! String)
+        ? jsonEncode(body)
+        : body as String?;
     final client = _client();
     try {
       switch (method.toUpperCase()) {
         case 'POST':
-          return await client.post(uri, headers: headers, body: encodedBody).timeout(timeout);
+          return await client
+              .post(uri, headers: headers, body: encodedBody)
+              .timeout(timeout);
         case 'PUT':
-          return await client.put(uri, headers: headers, body: encodedBody).timeout(timeout);
+          return await client
+              .put(uri, headers: headers, body: encodedBody)
+              .timeout(timeout);
         case 'DELETE':
-          return await client.delete(uri, headers: headers, body: encodedBody).timeout(timeout);
+          return await client
+              .delete(uri, headers: headers, body: encodedBody)
+              .timeout(timeout);
         case 'GET':
         default:
           return await client.get(uri, headers: headers).timeout(timeout);
@@ -238,7 +267,10 @@ class ApiService {
   }
 
   /// Convenience GET helper with auto refresh
-  static Future<Map<String, dynamic>> get(String endpoint, {bool requireAuth = true}) async {
+  static Future<Map<String, dynamic>> get(
+    String endpoint, {
+    bool requireAuth = true,
+  }) async {
     try {
       final uri = Uri.parse('${ApiConfig.baseUrl}$endpoint');
       final response = requireAuth
@@ -288,29 +320,42 @@ class ApiService {
   }
 
   // SEND OTP
-  static Future<Map<String, dynamic>> sendOtp(String phoneNumber) async {
+  static Future<Map<String, dynamic>> sendOtp(
+    String phoneNumber, {
+    bool forRegistration = false,
+  }) async {
     try {
-      final response = await http.post(
-        Uri.parse('${ApiConfig.baseUrl}/api/v1/auth/request-otp'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({"phone_number": phoneNumber}),
-      ).timeout(const Duration(seconds: 15));
+      final response = await http
+          .post(
+            Uri.parse(
+              '${ApiConfig.baseUrl}/api/v1/auth/${forRegistration ? 'register/request-otp' : 'request-otp'}',
+            ),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({"phone_number": phoneNumber}),
+          )
+          .timeout(const Duration(seconds: 15));
 
       final data = jsonDecode(response.body);
       if (response.statusCode >= 200 && response.statusCode < 300) {
         return {
           "success": true,
-          "message": data["message"] ?? "Verification code sent to your mobile number.",
+          "message":
+              data["message"] ??
+              "Verification code sent to your mobile number.",
         };
       }
       return {
         "success": false,
-        "message": data["detail"] ?? data["message"] ?? "Failed to send verification code. Please try again.",
+        "message":
+            data["detail"] ??
+            data["message"] ??
+            "Failed to send verification code. Please try again.",
       };
     } catch (e) {
       return {
         "success": false,
-        "message": "Unable to connect to Agry-Key server. Please check your internet connection.",
+        "message":
+            "Unable to connect to Agry-Key server. Please check your internet connection.",
       };
     }
   }
@@ -319,16 +364,23 @@ class ApiService {
   static Future<Map<String, dynamic>> verifyOtp({
     required String phoneNumber,
     required String otpCode,
+    Map<String, dynamic>? registration,
   }) async {
     try {
-      final response = await http.post(
-        Uri.parse('${ApiConfig.baseUrl}/api/v1/auth/verify-otp'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          "phone_number": phoneNumber,
-          "otp": otpCode,
-        }),
-      ).timeout(const Duration(seconds: 15));
+      final response = await http
+          .post(
+            Uri.parse('${ApiConfig.baseUrl}/api/v1/auth/verify-otp'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              "phone_number": phoneNumber,
+              "otp": otpCode,
+              if (registration != null) ...{
+                "flow": "registration",
+                "registration": registration,
+              },
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
 
       final data = jsonDecode(response.body);
       if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -343,12 +395,16 @@ class ApiService {
       }
       return {
         "success": false,
-        "message": data["detail"] ?? data["message"] ?? "Invalid or expired verification code.",
+        "message":
+            data["detail"] ??
+            data["message"] ??
+            "Invalid or expired verification code.",
       };
     } catch (e) {
       return {
         "success": false,
-        "message": "Unable to connect to Agry-Key server. Please check your internet connection.",
+        "message":
+            "Unable to connect to Agry-Key server. Please check your internet connection.",
       };
     }
   }
@@ -360,74 +416,18 @@ class ApiService {
   }) async {
     try {
       final response = await http.post(
-        Uri.parse(
-          '${ApiConfig.baseUrl}/api/v1/auth/login',
-        ),
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: jsonEncode({
-          "phone_number": phoneNumber,
-          "password": password,
-        }),
+        Uri.parse('${ApiConfig.baseUrl}/api/v1/auth/login'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({"phone_number": phoneNumber, "password": password}),
       );
 
-      if (response.statusCode == 200 ||
-          response.statusCode == 201) {
+      if (response.statusCode == 200 || response.statusCode == 201) {
         return jsonDecode(response.body);
       }
 
-      return {
-        "success": false,
-        "message": "Login failed",
-      };
+      return {"success": false, "message": "Login failed"};
     } catch (e) {
-      return {
-        "success": false,
-        "message": e.toString(),
-      };
-    }
-  }
-
-  // REGISTER
-  static Future<Map<String, dynamic>> register({
-    required String phoneNumber,
-    required String password,
-    required String fullName,
-    required String role,
-    required String preferredLanguage,
-  }) async {
-    try {
-      final response = await http.post(
-        Uri.parse(
-          '${ApiConfig.baseUrl}/api/v1/auth/register',
-        ),
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: jsonEncode({
-          "phone_number": phoneNumber,
-          "password": password,
-          "full_name": fullName,
-          "role": role,
-          "preferred_language": preferredLanguage,
-        }),
-      );
-
-      if (response.statusCode == 200 ||
-          response.statusCode == 201) {
-        return jsonDecode(response.body);
-      }
-
-      return {
-        "success": false,
-        "message": "Registration failed",
-      };
-    } catch (e) {
-      return {
-        "success": false,
-        "message": e.toString(),
-      };
+      return {"success": false, "message": e.toString()};
     }
   }
 
@@ -438,31 +438,18 @@ class ApiService {
   }) async {
     try {
       final response = await http.post(
-        Uri.parse(
-          '${ApiConfig.baseUrl}/api/v1/geo/detect-language',
-        ),
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: jsonEncode({
-          "latitude": latitude,
-          "longitude": longitude,
-        }),
+        Uri.parse('${ApiConfig.baseUrl}/api/v1/geo/detect-language'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({"latitude": latitude, "longitude": longitude}),
       );
 
       if (response.statusCode == 200) {
         return jsonDecode(response.body);
       }
 
-      return {
-        "success": false,
-        "message": "Location detection failed",
-      };
+      return {"success": false, "message": "Location detection failed"};
     } catch (e) {
-      return {
-        "success": false,
-        "message": e.toString(),
-      };
+      return {"success": false, "message": e.toString()};
     }
   }
 
@@ -481,15 +468,9 @@ class ApiService {
         return jsonDecode(response.body);
       }
 
-      return {
-        "success": false,
-        "message": "Translation fetch failed",
-      };
+      return {"success": false, "message": "Translation fetch failed"};
     } catch (e) {
-      return {
-        "success": false,
-        "message": e.toString(),
-      };
+      return {"success": false, "message": e.toString()};
     }
   }
 
@@ -524,30 +505,32 @@ class ApiService {
             "message": "Invalid server response while saving farm profile.",
           };
         }
-        return {
-          ...decoded,
-          "success": true,
-        };
+        return {...decoded, "success": true};
       }
 
-      final serverMsg = decoded?["detail"]?.toString() ?? decoded?["message"]?.toString();
+      final serverMsg =
+          decoded?["detail"]?.toString() ?? decoded?["message"]?.toString();
       final fallbackMsg = response.statusCode == 401
           ? "Session expired. Please log in again."
           : "Failed to save farm profile (HTTP ${response.statusCode}). Please try again.";
       return {
         "success": false,
         "status_code": response.statusCode,
-        "message": (serverMsg != null && serverMsg.isNotEmpty) ? serverMsg : fallbackMsg,
+        "message": (serverMsg != null && serverMsg.isNotEmpty)
+            ? serverMsg
+            : fallbackMsg,
       };
     } on TimeoutException {
       return {
         "success": false,
-        "message": "Request timed out while saving farm profile. Please try again.",
+        "message":
+            "Request timed out while saving farm profile. Please try again.",
       };
     } catch (_) {
       return {
         "success": false,
-        "message": "Unable to connect to Agry-Key server. Please check your internet connection.",
+        "message":
+            "Unable to connect to Agry-Key server. Please check your internet connection.",
       };
     }
   }
@@ -558,31 +541,24 @@ class ApiService {
     required Map<String, dynamic> farmData,
   }) async {
     try {
-      final response = await http.post(
-        Uri.parse(
-          '${ApiConfig.baseUrl}/api/v1/onboarding/farm',
-        ),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
-        body: jsonEncode(farmData),
-      ).timeout(const Duration(seconds: 20));
+      final response = await http
+          .post(
+            Uri.parse('${ApiConfig.baseUrl}/api/v1/onboarding/farm'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode(farmData),
+          )
+          .timeout(const Duration(seconds: 20));
 
-      if (response.statusCode == 200 ||
-          response.statusCode == 201) {
+      if (response.statusCode == 200 || response.statusCode == 201) {
         return jsonDecode(response.body);
       }
 
-      return {
-        "success": false,
-        "message": "Farm onboarding failed",
-      };
+      return {"success": false, "message": "Farm onboarding failed"};
     } catch (e) {
-      return {
-        "success": false,
-        "message": e.toString(),
-      };
+      return {"success": false, "message": e.toString()};
     }
   }
 }

@@ -26,6 +26,9 @@ class User(Base):
     full_name: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     role: Mapped[UserRole] = mapped_column(Enum(UserRole), default=UserRole.FARMER, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    phone_verified: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
     preferred_language: Mapped[str] = mapped_column(String(10), default="ta")
     source_id: Mapped[Optional[str]] = mapped_column(String(50), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -65,6 +68,7 @@ class OTPRecord(Base):
     otp_code: Mapped[str] = mapped_column(String(64), nullable=False)  # Stores SHA-256 hash of OTP
     attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    purpose: Mapped[str] = mapped_column(String(20), default="login", server_default="login")
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)

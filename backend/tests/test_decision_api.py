@@ -2,6 +2,7 @@
 
 from datetime import date, datetime, timezone
 from types import SimpleNamespace
+from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
@@ -48,23 +49,30 @@ def _register_and_token(
     full_name: str = "Test Farmer",
     password: str = "SecretPass@123",
 ) -> tuple[int, str]:
-    reg = client.post(
-        "/api/v1/auth/register",
-        json={
-            "phone_number": phone_number,
-            "password": password,
-            "full_name": full_name,
-            "role": role.value,
-            "preferred_language": "ml",
-        },
-    )
-    assert reg.status_code == 201, reg.text
-    login = client.post(
-        "/api/v1/auth/login",
-        json={"phone_number": phone_number, "password": password},
-    )
-    assert login.status_code == 200, login.text
-    return reg.json()["id"], login.json()["access_token"]
+    registration = {
+        "phone_number": phone_number,
+        "password": password,
+        "full_name": full_name,
+        "role": role.value,
+        "preferred_language": "ml",
+    }
+    with patch("app.routers.auth.generate_otp_code", return_value="135790"):
+        otp = client.post(
+            "/api/v1/auth/register/request-otp",
+            json={"phone_number": phone_number},
+        )
+        assert otp.status_code == 200, otp.text
+        verified = client.post(
+            "/api/v1/auth/verify-otp",
+            json={
+                "phone_number": phone_number,
+                "otp": "135790",
+                "flow": "registration",
+                "registration": registration,
+            },
+        )
+    assert verified.status_code == 200, verified.text
+    return verified.json()["user"]["id"], verified.json()["access_token"]
 
 
 def _valid_decision_payload(**overrides) -> dict:
@@ -621,6 +629,7 @@ def test_admin_role_with_owned_profile_allowed_and_missing_profile_404():
             role=UserRole.ADMIN,
             preferred_language="en",
             is_active=True,
+            phone_verified=True,
         )
         db.add(admin_user)
         db.commit()
@@ -1103,6 +1112,7 @@ def test_onboarding_post_authorization_aligned_with_farmer_and_admin_roles():
             role=UserRole.ADMIN,
             preferred_language="en",
             is_active=True,
+            phone_verified=True,
         )
         db.add(admin_user)
         db.commit()

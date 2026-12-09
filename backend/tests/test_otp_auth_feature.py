@@ -207,6 +207,290 @@ def test_public_registration_cannot_register_admin():
     assert resp.status_code in (403, 422)
 
 
+def _registration_payload(phone: str, role: str = "FARMER") -> dict:
+    return {
+        "phone_number": phone,
+        "password": "SecretPass123",
+        "full_name": "Verified Signup",
+        "role": role,
+        "preferred_language": "ml",
+    }
+
+
+def test_direct_registration_rejected_without_creating_user_or_profile():
+    phone = "9876500101"
+    db = SessionLocal()
+    try:
+        profiles_before = db.query(FarmerProfile).count()
+    finally:
+        db.close()
+
+    response = client.post(
+        "/api/v1/auth/register",
+        json=_registration_payload(phone),
+    )
+    assert response.status_code == 400
+    assert "verification" in response.json()["detail"].lower()
+
+    db = SessionLocal()
+    try:
+        assert db.query(User).filter_by(phone_number=normalize_indian_phone(phone)).count() == 0
+        assert db.query(FarmerProfile).count() == profiles_before
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize("role", ["FARMER", "BUYER"])
+def test_registration_otp_is_bound_consumed_and_preserves_signup_data(monkeypatch, role):
+    phone = "9876500102" if role == "FARMER" else "9876500103"
+    normalized = normalize_indian_phone(phone)
+    monkeypatch.setattr("app.routers.auth.generate_otp_code", lambda: "482913")
+    request = client.post(
+        "/api/v1/auth/register/request-otp",
+        json={"phone_number": phone},
+    )
+    assert request.status_code == 200
+
+    registration = _registration_payload(phone, role)
+    login_flow = client.post(
+        "/api/v1/auth/verify-otp",
+        json={"phone_number": phone, "otp": "482913"},
+    )
+    assert login_flow.status_code == 400
+
+    wrong_code = client.post(
+        "/api/v1/auth/verify-otp",
+        json={
+            "phone_number": phone,
+            "otp": "000000",
+            "flow": "registration",
+            "registration": registration,
+        },
+    )
+    assert wrong_code.status_code == 400
+
+    mismatched_details = dict(registration, phone_number="9876500199")
+    mismatch = client.post(
+        "/api/v1/auth/verify-otp",
+        json={
+            "phone_number": phone,
+            "otp": "482913",
+            "flow": "registration",
+            "registration": mismatched_details,
+        },
+    )
+    assert mismatch.status_code == 400
+
+    verified = client.post(
+        "/api/v1/auth/verify-otp",
+        json={
+            "phone_number": phone,
+            "otp": "482913",
+            "flow": "registration",
+            "registration": registration,
+        },
+    )
+    assert verified.status_code == 200
+    data = verified.json()
+    assert data["access_token"]
+    assert data["refresh_token"]
+    assert data["user"]["phone_number"] == normalized
+    assert data["user"]["full_name"] == "Verified Signup"
+    assert data["user"]["role"] == role
+    assert data["user"]["preferred_language"] == "ml"
+    assert data["user"]["phone_verified"] is True
+
+    replay = client.post(
+        "/api/v1/auth/verify-otp",
+        json={
+            "phone_number": phone,
+            "otp": "482913",
+            "flow": "registration",
+            "registration": registration,
+        },
+    )
+    assert replay.status_code == 400
+
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter_by(phone_number=normalized).one()
+        assert user.phone_verified is True
+        assert user.hashed_password is not None
+        assert (user.profile is not None) is (role == "FARMER")
+    finally:
+        db.close()
+
+
+def test_registration_otp_expiry_and_resend_invalidation(monkeypatch):
+    phone = "9876500104"
+    normalized = normalize_indian_phone(phone)
+    codes = iter(["111111", "222222", "333333"])
+    monkeypatch.setattr("app.routers.auth.generate_otp_code", lambda: next(codes))
+
+    assert client.post(
+        "/api/v1/auth/register/request-otp",
+        json={"phone_number": phone},
+    ).status_code == 200
+    db = SessionLocal()
+    try:
+        record = (
+            db.query(OTPRecord)
+            .filter_by(phone_number=normalized, purpose="registration")
+            .order_by(OTPRecord.created_at.desc())
+            .first()
+        )
+        record.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        db.commit()
+    finally:
+        db.close()
+
+    expired = client.post(
+        "/api/v1/auth/verify-otp",
+        json={
+            "phone_number": phone,
+            "otp": "111111",
+            "flow": "registration",
+            "registration": _registration_payload(phone),
+        },
+    )
+    assert expired.status_code == 400
+    assert "expired" in expired.json()["detail"].lower()
+
+    from app.routers.auth import _otp_requests
+    _otp_requests[normalized].clear()
+    assert client.post(
+        "/api/v1/auth/register/request-otp",
+        json={"phone_number": phone},
+    ).status_code == 200
+    _otp_requests[normalized].clear()
+    assert client.post(
+        "/api/v1/auth/request-otp",
+        json={"phone_number": phone},
+    ).status_code == 200
+
+    for code in ("222222", "333333"):
+        invalidated = client.post(
+            "/api/v1/auth/verify-otp",
+            json={
+                "phone_number": phone,
+                "otp": code,
+                "flow": "registration",
+                "registration": _registration_payload(phone),
+            },
+        )
+        assert invalidated.status_code == 400
+
+    db = SessionLocal()
+    try:
+        assert db.query(User).filter_by(phone_number=normalized).count() == 0
+    finally:
+        db.close()
+
+
+def test_legacy_account_requires_otp_before_login_and_refresh(monkeypatch):
+    from app.core.security import create_access_token, create_refresh_token, get_password_hash
+
+    stored_phone = "98765 00105"
+    normalized = normalize_indian_phone(stored_phone)
+    db = SessionLocal()
+    try:
+        legacy = User(
+            phone_number=stored_phone,
+            hashed_password=get_password_hash("SecretPass123"),
+            full_name="Legacy Farmer",
+            role=UserRole.FARMER,
+            phone_verified=False,
+        )
+        db.add(legacy)
+        db.commit()
+        db.refresh(legacy)
+        legacy_id = legacy.id
+    finally:
+        db.close()
+
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"phone_number": normalized, "password": "SecretPass123"},
+    )
+    assert login.status_code == 403
+    assert "access_token" not in login.json()
+
+    stale_access = create_access_token(subject=legacy_id)
+    stale_refresh = create_refresh_token(subject=legacy_id)
+    assert client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {stale_access}"},
+    ).status_code == 401
+    refresh = client.post("/api/v1/auth/refresh", json={"refresh_token": stale_refresh})
+    assert refresh.status_code == 401
+
+    monkeypatch.setattr("app.routers.auth.generate_otp_code", lambda: "884422")
+    assert client.post(
+        "/api/v1/auth/request-otp",
+        json={"phone_number": normalized},
+    ).status_code == 200
+    reverified = client.post(
+        "/api/v1/auth/verify-otp",
+        json={"phone_number": normalized, "otp": "884422"},
+    )
+    assert reverified.status_code == 200
+    assert reverified.json()["is_new_user"] is False
+    assert reverified.json()["user"]["phone_verified"] is True
+
+    password_login = client.post(
+        "/api/v1/auth/login",
+        json={"phone_number": "09876500105", "password": "SecretPass123"},
+    )
+    assert password_login.status_code == 200
+    assert password_login.json()["access_token"]
+
+
+def test_registration_rejects_duplicate_phone_in_alternate_format(monkeypatch):
+    phone = "9876500106"
+    normalized = normalize_indian_phone(phone)
+    codes = iter(["121212", "343434"])
+    monkeypatch.setattr("app.routers.auth.generate_otp_code", lambda: next(codes))
+
+    assert client.post(
+        "/api/v1/auth/register/request-otp",
+        json={"phone_number": phone},
+    ).status_code == 200
+    first = client.post(
+        "/api/v1/auth/verify-otp",
+        json={
+            "phone_number": phone,
+            "otp": "121212",
+            "flow": "registration",
+            "registration": _registration_payload(phone),
+        },
+    )
+    assert first.status_code == 200
+
+    alternate = "0 98765 00106"
+    from app.routers.auth import _otp_requests
+    _otp_requests[normalized].clear()
+    assert client.post(
+        "/api/v1/auth/register/request-otp",
+        json={"phone_number": alternate},
+    ).status_code == 200
+    duplicate = client.post(
+        "/api/v1/auth/verify-otp",
+        json={
+            "phone_number": alternate,
+            "otp": "343434",
+            "flow": "registration",
+            "registration": _registration_payload(alternate),
+        },
+    )
+    assert duplicate.status_code == 409
+
+    db = SessionLocal()
+    try:
+        assert db.query(User).filter_by(phone_number=normalized).count() == 1
+    finally:
+        db.close()
+
+
 def test_otp_response_never_exposes_code():
     """Validates that the OTP code is completely stripped from API response schemas."""
     resp = client.post("/api/v1/auth/request-otp", json={"phone_number": "9812345678"})

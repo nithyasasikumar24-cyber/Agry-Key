@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.user import UserRole
@@ -42,6 +42,8 @@ class OTPVerifyRequest(BaseModel):
     phone_number: str
     otp: Optional[str] = None
     otp_code: Optional[str] = None
+    flow: Literal["login", "registration"] = "login"
+    registration: Optional[UserRegisterRequest] = None
 
     @property
     def code(self) -> str:
@@ -65,6 +67,7 @@ class UserProfileResponse(BaseModel):
     role: UserRole
     preferred_language: str
     is_active: bool
+    phone_verified: bool
     created_at: datetime
     access_token: Optional[str] = None
     refresh_token: Optional[str] = None

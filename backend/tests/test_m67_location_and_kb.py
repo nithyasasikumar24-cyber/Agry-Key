@@ -154,7 +154,13 @@ def test_location_hierarchy_district_isolation_and_stale_cache(db_session):
 
 def test_data_quality_status_endpoint_and_auto_recommend_workflow(db_session):
     now = datetime.now(timezone.utc)
-    user = User(phone_number="+919876500123", full_name="Auto Test Farmer", role=UserRole.FARMER, is_active=True)
+    user = User(
+        phone_number="+919876500123",
+        full_name="Auto Test Farmer",
+        role=UserRole.FARMER,
+        is_active=True,
+        phone_verified=True,
+    )
     db_session.add(user)
     db_session.flush()
 
@@ -334,7 +340,13 @@ def test_data_quality_status_endpoint_and_auto_recommend_workflow(db_session):
 def test_profitability_math_and_ranking_scenarios(db_session):
     """Covers Section B & C: math identity, budget cap, soil exclusion, missing price, and risk tie-break."""
     now = datetime.now(timezone.utc)
-    user = User(phone_number="+919876500123", full_name="Profit Audit Farmer", role=UserRole.FARMER, is_active=True)
+    user = User(
+        phone_number="+919876500123",
+        full_name="Profit Audit Farmer",
+        role=UserRole.FARMER,
+        is_active=True,
+        phone_verified=True,
+    )
     db_session.add(user)
     db_session.flush()
 

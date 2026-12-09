@@ -161,8 +161,8 @@ def test_notifications_get_and_mark_read_ownership_and_auth():
 
     db = SessionLocal()
     try:
-        user1 = User(phone_number="+919811100010", role=UserRole.FARMER, is_active=True)
-        user2 = User(phone_number="+919811100020", role=UserRole.FARMER, is_active=True)
+        user1 = User(phone_number="+919811100010", role=UserRole.FARMER, is_active=True, phone_verified=True)
+        user2 = User(phone_number="+919811100020", role=UserRole.FARMER, is_active=True, phone_verified=True)
         db.add_all([user1, user2])
         db.commit()
         db.refresh(user1)
